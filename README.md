@@ -5,7 +5,7 @@ I go by **Eleco** online. Developer from Morocco 🇲🇦
 - Previously a **software engineering intern at a YC startup**
 - Currently working on my own projects, mainly **Nook**
 - Doing **competitive programming** in C++: made it to the **2027 MOI selection process** ([IOI-Prep](https://github.com/adamsaou/IOI-Prep) · [Codeforces](https://codeforces.com/profile/Adam.Saoudani))
-- Prepping for the **International Olympiad in AI (IOAI)** with MAMS
+- Prepping for the **International Olympiad in AI (IOAI)** with the Moroccan Association of Mathematical Sciences (MAMS)
 - On the **Moroccan National Debate Team**
 
 ### what i'm building
