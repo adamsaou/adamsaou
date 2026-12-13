@@ -24,3 +24,7 @@ I go by **Eleco** online. Developer from Morocco 🇲🇦
 My old reliable HP ran Ubuntu for years. Now it's on Xubuntu and works as the TURN relay for Nook's voice rooms:
 
 <img src="assets/hp-terminal.svg" width="100%" alt="fastfetch on pheonix1-HP: Xubuntu 24.04 LTS, Intel Core i5-4300M, Intel HD Graphics 4600, 8 GB RAM, 250 GB disk, 128 days of uptime" />
+
+And my ASUS Zenbook Duo, on Windows 11:
+
+<img src="assets/zenbook-terminal.svg" width="100%" alt="Windows Terminal on Eleco: ASUS Zenbook Duo (UX8406MA), Windows 11, Intel Core Ultra 7 155H, Intel Arc graphics, 32 GB RAM, 1 TB WD NVMe, two 14-inch 2880x1800 120Hz OLED screens, PowerShell 7 with starship, Catppuccin Mocha" />

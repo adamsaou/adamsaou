@@ -19,6 +19,12 @@ locally installed JetBrains Mono Nerd Font that foot uses.
 hp-terminal.svg is the old HP laptop's fastfetch in its Ghostty window. Its colours are
 read off a photo of that screen, so it stays fixed, and its fish logo is the braille in
 scripts/hp-fish.txt, recovered dot by dot from the same photo.
+
+zenbook-terminal.svg is Windows Terminal on the Zenbook Duo as it opens: the fastfetch greeting
+and the starship prompt, replayed from their raw output (scripts/zenbook-*.ansi, captured with
+`fastfetch --pipe false` and `starship prompt`) in the Catppuccin Mocha scheme the terminal uses.
+
+Build only some assets by naming them: scripts/build.py zenbook-terminal.svg
 """
 
 import base64
@@ -26,6 +32,7 @@ import logging
 import io
 import json
 import re
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -46,7 +53,8 @@ FISH = ROOT / "scripts" / "hp-fish.txt"
 
 RUBIK_URL = "https://github.com/google/fonts/raw/main/ofl/rubik/Rubik%5Bwght%5D.ttf"
 MONO_URL = "https://github.com/google/fonts/raw/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf"
-NERD_FONT = "/usr/share/fonts/TTF/JetBrainsMonoNerdFont-{}.ttf"
+NERD_FONTS = ["/usr/share/fonts/TTF/JetBrainsMonoNerdFont-{}.ttf", "C:/Windows/Fonts/JetBrainsMonoNerdFont-{}.ttf",
+              str(Path.home() / "AppData/Local/Microsoft/Windows/Fonts/JetBrainsMonoNerdFont-{}.ttf")]
 NOOK_ICON_URL = "https://nook-study.com/branding/icon-512.png"
 ICON_URL = (
     "https://raw.githubusercontent.com/google/material-design-icons/master/"
@@ -156,8 +164,15 @@ GREETING = r"""     ______           __          __  _
   / /___/ /_/ /  __/ /  __(__  ) /_/ / /_/ /
   \____/\__,_/\___/_/\___/____/\__/_/\__,_/""".splitlines()
 NERD_CHARS = CHARS + "╭╮╰╯─│◎⌂" + "".join(icon for box in LAPTOP_SPECS for icon, _, _ in box)
-NERD = Font("nerd400", TTFont(NERD_FONT.format("Regular")), NERD_CHARS)
-NERD_BOLD = Font("nerd700", TTFont(NERD_FONT.format("Bold")), NERD_CHARS)
+
+
+def nerd_font(style):
+    path = next(p.format(style) for p in NERD_FONTS if Path(p.format(style)).exists())
+    return TTFont(path)
+
+
+NERD = Font("nerd400", nerd_font("Regular"), NERD_CHARS)
+NERD_BOLD = Font("nerd700", nerd_font("Bold"), NERD_CHARS)
 # Caelestia's terminal colours as of the last build, used if scheme.json is missing
 FALLBACK_TERM = {"primary": "d1bfeb", "secondary": "cdc2db", "tertiary": "ffd8ed", "surface": "0f0d12",
                  "onSurface": "ebe3ef", "term4": "a4a6d8", "term7": "e8d3de", "term11": "fff0f6"}
@@ -396,17 +411,143 @@ def hp_terminal():
     return document(W, H, b, [MONO, MONO_BOLD], CURSOR_CSS)
 
 
+# Windows Terminal's Catppuccin Mocha scheme, in ANSI order (0-7 then bright 8-15)
+MOCHA = {"bg": "#1e1e2e", "fg": "#cdd6f4", "cursor": "#f5e0dc", "tabrow": "#181825", "chrome": "#a6adc8",
+         "ansi": ["#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#bac2de",
+                  "#585b70", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#a6adc8"]}
+ZENBOOK_ANSI = [ROOT / "scripts" / "zenbook-fastfetch.ansi", ROOT / "scripts" / "zenbook-prompt.ansi"]
+# powerline caps and arrows, drawn as shapes so they meet their segments without seams
+POWERLINE = {"\ue0b6", "\ue0b0", "\ue0b4"}
+
+
+def ansi_lines(raw, palette):
+    """Replay terminal output into lines of (column, text, fg, bg) runs. Handles the SGR colours
+    fastfetch and starship emit and the absolute column moves fastfetch aligns its values with.
+    The terminal's bold is colour-only ("intenseTextStyle": "bright"), so bold just brightens."""
+    lines = []
+    for text_line in raw.replace("\r", "").rstrip("\n").split("\n"):
+        runs, col, fg, bg, bold = [], 0, None, None, False
+        for tok in re.split(r"(\x1b\[[0-9;]*[mG])", text_line):
+            if tok.startswith("\x1b["):
+                args, kind = tok[2:-1], tok[-1]
+                if kind == "G":
+                    col = max(col, int(args or 1) - 1)
+                    continue
+                codes = [int(c) for c in args.split(";") if c] or [0]
+                i = 0
+                while i < len(codes):
+                    c = codes[i]
+                    if c == 0:
+                        fg, bg, bold = None, None, False
+                    elif c == 1:
+                        bold = True
+                    elif 30 <= c <= 37:
+                        fg = c - 30
+                    elif 90 <= c <= 97:
+                        fg = c - 90 + 8
+                    elif c in (38, 48):
+                        if codes[i + 1] == 5:
+                            v, i = palette[codes[i + 2]], i + 2
+                        else:
+                            v, i = "#%02x%02x%02x" % tuple(codes[i + 2:i + 5]), i + 4
+                        fg, bg = (v, bg) if c == 38 else (fg, v)
+                    i += 1
+                continue
+            colour = palette[fg + 8 if bold and fg < 8 else fg] if isinstance(fg, int) else fg
+            # icons and powerline glyphs get their own run, pinned to their cell
+            for chunk in re.findall(r"[\ue000-\uf8ff\U000f0000-\U000fffff]|[^\ue000-\uf8ff\U000f0000-\U000fffff]+", tok):
+                runs.append((col, chunk, colour, bg))
+                col += len(chunk)
+        lines.append(runs)
+    return lines
+
+
+def windows_terminal():
+    """Windows Terminal on the Zenbook as it opens: fastfetch, then the starship prompt."""
+    C = MOCHA
+    raw = "".join(p.read_text(encoding="utf-8") for p in ZENBOOK_ANSI)
+    lines = ansi_lines(raw, C["ansi"])
+    while lines and not lines[-1]:
+        lines.pop()
+    glyphs = {ch for runs in lines for _, s, _, _ in runs for ch in s} - POWERLINE
+    face = Font("wt400", nerd_font("Regular"), CHARS + "".join(glyphs))
+    size, lh, cw = 14, 17, face.width("m", 14)
+    bar, padx, pady = 40, 22, 16
+    cols = max(c + len(s) for runs in lines for c, s, _, _ in runs)
+    W = round(2 * padx + (cols + 2) * cw)
+    H = bar + 2 * pady + len(lines) * lh
+
+    # tab row: the PowerShell 7 tab, new tab and dropdown, then the window buttons
+    s = f'stroke="{C["chrome"]}" stroke-width="1.2" fill="none" stroke-linecap="round" stroke-linejoin="round"'
+    tab_w = 200
+    b = (f'<defs><clipPath id="wt-win"><rect width="{W}" height="{H}" rx="8"/></clipPath>'
+         f'<radialGradient id="wt-glow" cx="0.9" cy="0" r="0.9"><stop offset="0" stop-color="#cba6f7" stop-opacity="0.10"/>'
+         f'<stop offset="1" stop-color="#cba6f7" stop-opacity="0"/></radialGradient>'
+         f'<radialGradient id="wt-glow2" cx="0" cy="1" r="0.7"><stop offset="0" stop-color="#89b4fa" stop-opacity="0.07"/>'
+         f'<stop offset="1" stop-color="#89b4fa" stop-opacity="0"/></radialGradient></defs>'
+         f'<g clip-path="url(#wt-win)"><rect width="{W}" height="{H}" fill="{C["bg"]}"/>'
+         f'<rect y="{bar}" width="{W}" height="{H - bar}" fill="url(#wt-glow)"/><rect y="{bar}" width="{W}" height="{H - bar}" fill="url(#wt-glow2)"/>'
+         f'<rect width="{W}" height="{bar}" fill="{C["tabrow"]}"/>'
+         f'<path d="M8 {bar}V14a6 6 0 0 1 6-6H{8 + tab_w - 6}a6 6 0 0 1 6 6V{bar}Z" fill="{C["bg"]}"/>'
+         f'<rect x="20" y="16" width="16" height="16" rx="3" fill="#2c5591"/>'
+         f'<path d="M24 20.5l4 3.5l-4 3.5M29 27.5h4" stroke="#ffffff" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>')
+    b += text(46, 29, "PowerShell 7", SANS, 13, C["fg"])
+    nx = 8 + tab_w + 20
+    b += f'<path d="M{nx - 6} 24h12M{nx} 18v12" {s}/><path d="M{nx + 22} 22l4 4l4-4" {s}/>'
+    for i, kind in enumerate(("min", "max", "close")):
+        cx = W - 23 - (2 - i) * 46
+        b += {"min": f'<path d="M{cx - 5} 24h10" {s}/>',
+              "max": f'<rect x="{cx - 5}" y="19" width="10" height="10" rx="1.5" {s}/>',
+              "close": f'<path d="M{cx - 5} 19l10 10M{cx + 5} 19l-10 10" {s}/>'}[kind]
+
+    # the terminal text: backgrounds, then powerline shapes, then the glyphs
+    top = bar + pady
+    end = 0
+    for i, runs in enumerate(lines):
+        base = top + 13 + i * lh
+        y0 = base - 13
+        spans = ""
+        for col, chunk, fg, bg in runs:
+            x = padx + col * cw
+            if bg:
+                b += f'<rect x="{x:.1f}" y="{y0}" width="{len(chunk) * cw + 0.6:.1f}" height="{lh}" fill="{bg}"/>'
+            if chunk in POWERLINE:
+                r = lh / 2
+                if chunk == "\ue0b6":
+                    d = f"M{x + cw + 0.3:.1f} {y0}H{x + cw - 1:.1f}a{cw - 1:.1f} {r} 0 0 0 0 {lh}H{x + cw + 0.3:.1f}Z"
+                elif chunk == "\ue0b4":
+                    d = f"M{x:.1f} {y0}a{cw - 1:.1f} {r} 0 0 1 0 {lh}Z"
+                else:
+                    d = f"M{x:.1f} {y0}L{x + cw:.1f} {y0 + r}L{x:.1f} {y0 + lh}Z"
+                b += f'<path d="{d}" fill="{fg}"/>'
+                continue
+            if chunk.strip():
+                esc = chunk.replace("&", "&amp;").replace("<", "&lt;")
+                spans += f'<tspan x="{x:.1f}" fill="{fg or C["fg"]}">{esc}</tspan>'
+            end = col + len(chunk)
+        if spans:
+            b += f'<text y="{base}" font-family="{face.family}" font-size="{size}" xml:space="preserve">{spans}</text>'
+    y = top + (len(lines) - 1) * lh
+    b += f'<rect class="cursor" x="{padx + end * cw:.1f}" y="{y}" width="2" height="{lh}" fill="{C["cursor"]}"/>'
+    b += (f'</g><rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="7.5" fill="none" stroke="#ffffff" '
+          f'stroke-opacity="0.12"/>')
+    return document(W, H, b, [face, SANS], CURSOR_CSS)
+
+
 def main():
     ASSETS.mkdir(exist_ok=True)
-    out = {"laptop-terminal.svg": foot_terminal(), "hp-terminal.svg": hp_terminal()}
+    builders = {"laptop-terminal.svg": foot_terminal, "hp-terminal.svg": hp_terminal,
+                "zenbook-terminal.svg": windows_terminal}
     for mode in "dark", "light":
         C = palette(SEED, mode == "dark")
-        out[f"nook-{mode}.svg"] = project("nook", "Nook", "A calm focus app that gets you started.",
-                                          "nook-study.com", nook_icon, C)
-        out[f"claven-{mode}.svg"] = project("claven", "Claven", "A code editor, built from scratch.",
-                                            "claven.dev", claven_icon, C)
-    for name, svg in out.items():
-        (ASSETS / name).write_text(svg)
+        builders[f"nook-{mode}.svg"] = lambda C=C: project("nook", "Nook", "A calm focus app that gets you started.",
+                                                           "nook-study.com", nook_icon, C)
+        builders[f"claven-{mode}.svg"] = lambda C=C: project("claven", "Claven", "A code editor, built from scratch.",
+                                                             "claven.dev", claven_icon, C)
+    wanted = sys.argv[1:] or list(builders)
+    for name in wanted:
+        svg = builders[name]()
+        (ASSETS / name).write_text(svg, encoding="utf-8")
         print(f"{name:18} {len(svg) / 1024:6.1f} KiB")
 
 
