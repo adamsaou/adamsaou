@@ -28,3 +28,5 @@ My old reliable HP ran Ubuntu for years. Now it's on Xubuntu and works as the TU
 And my ASUS Zenbook Duo, on Windows 11:
 
 <img src="assets/zenbook-terminal.svg" width="100%" alt="Windows Terminal on Eleco: ASUS Zenbook Duo (UX8406MA), Windows 11, Intel Core Ultra 7 155H, Intel Arc graphics, 32 GB RAM, 1 TB WD NVMe, two 14-inch 2880x1800 120Hz OLED screens, PowerShell 7 with starship, Catppuccin Mocha" />
+
+> *This is a gift from my hommie, preshiate it dawg^^*
